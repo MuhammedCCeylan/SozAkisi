@@ -1,0 +1,21 @@
+{
+  "id": "orbital_arc",
+  "name": "Yörünge Çemberi (Sağ→Sol)",
+  "description": "Harfler alt kenardaki dev bir çember üzerinde sağdan sola eğimli dönüp ekranın altına iner.",
+  "mode": "orbital_arc",
+  "radius_px": 1150.0,
+  "enter_angle_deg": 26.0,
+  "drift_angle_deg": 5.0,
+  "exit_angle_deg": -30.0,
+  "direction": "right_to_left",
+  "enter_ms": 540,
+  "exit_ms": 680,
+  "rise_height_px": 118.0,
+  "stiffness": 240.0,
+  "damping_ratio": 0.72,
+  "scale_enter": 0.86,
+  "scale_exit": 0.80,
+  "glyph_stagger_ms": 0.0,
+  "tilt_strength": 1.0,
+  "float_amp_px": 1.4
+}

@@ -1,0 +1,15 @@
+{
+  "id": "type_whisper",
+  "name": "Daktilo Belirme",
+  "description": "Akustik ve sakin parçalar için harflerin sırayla keskinleşerek belirdiği dingin mod.",
+  "mode": "type_whisper",
+  "enter_ms": 420,
+  "exit_ms": 540,
+  "rise_height_px": 56.0,
+  "stiffness": 240.0,
+  "damping_ratio": 0.88,
+  "scale_enter": 0.95,
+  "scale_exit": 0.95,
+  "glyph_stagger_ms": 22.0,
+  "float_amp_px": 0.8
+}

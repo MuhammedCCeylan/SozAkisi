@@ -1,0 +1,15 @@
+{
+  "id": "karaoke_sweep",
+  "name": "Sinema Dolgu Akışı",
+  "description": "İnce beyaz kontur alttan gelir, şarkıcı söyledikçe saf beyaz dolgu soldan sağa akar.",
+  "mode": "karaoke_sweep",
+  "enter_ms": 380,
+  "exit_ms": 540,
+  "rise_height_px": 110.0,
+  "stiffness": 290.0,
+  "damping_ratio": 0.70,
+  "scale_enter": 0.92,
+  "scale_exit": 0.90,
+  "glyph_stagger_ms": 0.0,
+  "float_amp_px": 1.2
+}

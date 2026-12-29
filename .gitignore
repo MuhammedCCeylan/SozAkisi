@@ -1,0 +1,21 @@
+# Build outputs
+/target/
+/dist/
+**/target/
+
+# Machine-specific Cargo toolchain config
+.cargo/config.toml
+
+# Local runtime state & caches
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.log
+settings.json
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

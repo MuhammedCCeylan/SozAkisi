@@ -1,0 +1,15 @@
+{
+  "id": "vinyl_drum",
+  "name": "3B Plak Silindiri",
+  "description": "Satır yatay bir silindir yüzeyinden öne dönüp yükselir, alt kenara kıvrılır.",
+  "mode": "vinyl_drum",
+  "enter_ms": 480,
+  "exit_ms": 580,
+  "rise_height_px": 108.0,
+  "stiffness": 260.0,
+  "damping_ratio": 0.68,
+  "scale_enter": 0.72,
+  "scale_exit": 0.68,
+  "glyph_stagger_ms": 0.0,
+  "float_amp_px": 1.5
+}

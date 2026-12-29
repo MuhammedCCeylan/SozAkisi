@@ -1,0 +1,16 @@
+{
+  "id": "curtain_fan",
+  "name": "Merkez Yelpaze",
+  "description": "Harfler ortadan sağa ve sola yelpaze gibi açılarak yükselir, aşağı iner.",
+  "mode": "curtain_fan",
+  "enter_ms": 500,
+  "exit_ms": 620,
+  "rise_height_px": 115.0,
+  "stiffness": 270.0,
+  "damping_ratio": 0.62,
+  "scale_enter": 0.78,
+  "scale_exit": 0.80,
+  "glyph_stagger_ms": 18.0,
+  "tilt_strength": 0.65,
+  "float_amp_px": 1.5
+}

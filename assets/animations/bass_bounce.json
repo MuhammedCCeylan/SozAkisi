@@ -1,0 +1,15 @@
+{
+  "id": "bass_bounce",
+  "name": "Ritim Tepkili Fırlama",
+  "description": "WASAPI ses enerjisiyle bas vuruşlarında canlı mikro nabız ve fırlama tepkisi.",
+  "mode": "bass_bounce",
+  "enter_ms": 380,
+  "exit_ms": 580,
+  "rise_height_px": 128.0,
+  "stiffness": 360.0,
+  "damping_ratio": 0.50,
+  "scale_enter": 0.86,
+  "scale_exit": 0.84,
+  "glyph_stagger_ms": 0.0,
+  "float_amp_px": 2.0
+}

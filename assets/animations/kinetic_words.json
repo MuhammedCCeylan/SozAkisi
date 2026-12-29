@@ -1,0 +1,15 @@
+{
+  "id": "kinetic_words",
+  "name": "Kelime Kelime Zıplama",
+  "description": "Cümledeki her kelime kendi zamanında küçük yaylanma gecikmesiyle sırayla alttan fırlar.",
+  "mode": "kinetic_words",
+  "enter_ms": 400,
+  "exit_ms": 580,
+  "rise_height_px": 122.0,
+  "stiffness": 340.0,
+  "damping_ratio": 0.52,
+  "scale_enter": 0.80,
+  "scale_exit": 0.82,
+  "glyph_stagger_ms": 55.0,
+  "float_amp_px": 1.8
+}

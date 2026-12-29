@@ -1,0 +1,15 @@
+{
+  "id": "spring_pop_fall",
+  "name": "Alttan Fırlama",
+  "description": "Ekranın altından yaylanarak yukarı fırlar, yumuşakça aşağı süzülür.",
+  "mode": "spring_pop_fall",
+  "enter_ms": 420,
+  "exit_ms": 620,
+  "rise_height_px": 135.0,
+  "stiffness": 310.0,
+  "damping_ratio": 0.56,
+  "scale_enter": 0.88,
+  "scale_exit": 0.86,
+  "glyph_stagger_ms": 0.0,
+  "float_amp_px": 2.2
+}
