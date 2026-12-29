@@ -20,13 +20,32 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 
 fn main() {
+    // Write every panic message to %LOCALAPPDATA%\SozAkisiV2\crash.log so nothing ever vanishes silently
+    std::panic::set_hook(Box::new(|info| {
+        let thread = std::thread::current().name().unwrap_or("unknown").to_string();
+        let bt = std::backtrace::Backtrace::force_capture();
+        state::log_line(&format!("PANIC [{thread}]: {info}\n{bt}"));
+        let crash_path = AppSettings::app_data_dir().join("crash.log");
+        let _ = std::fs::write(&crash_path, format!("PANIC [{thread}]: {info}\n{bt}"));
+    }));
+
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _mutex = CreateMutexW(None, true, w!("Local\\SozAkisiV2_SingleInstance"));
         if windows::Win32::Foundation::GetLastError() == ERROR_ALREADY_EXISTS {
+            // Signal the already-running instance to show its Studio window instead of silently exiting!
+            if let Ok(hwnd) = windows::Win32::UI::WindowsAndMessaging::FindWindowW(w!("SozAkisiV2Overlay"), None) {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    hwnd,
+                    overlay::WM_SHOW_STUDIO,
+                    windows::Win32::Foundation::WPARAM(0),
+                    windows::Win32::Foundation::LPARAM(0),
+                );
+            }
             return;
         }
     }
+    state::log_line("SözAkışı v2.0.1 başlatıldı");
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -70,15 +89,18 @@ fn main() {
             .spawn(move || {
                 while !st.quit_flag.load(Ordering::Acquire) {
                     if st.open_studio_flag.swap(false, Ordering::AcqRel) {
+                        st.studio_visible.store(true, Ordering::Release);
                         if !st.studio_alive.load(Ordering::Acquire) {
                             let s2 = st.clone();
                             let h2 = rt_handle.clone();
                             let _ = std::thread::Builder::new()
                                 .name("sozakisi-studio".into())
                                 .spawn(move || studio::run_studio_window(s2, h2));
+                        } else {
+                            let _ = overlay::try_show_studio_win32();
                         }
                     }
-                    std::thread::sleep(Duration::from_millis(120));
+                    std::thread::sleep(Duration::from_millis(80));
                 }
             })
             .expect("Studio watcher thread");

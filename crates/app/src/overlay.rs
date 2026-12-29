@@ -24,13 +24,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SendMessageW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos,
     ShowWindow, TrackPopupMenu, TranslateMessage, GWL_EXSTYLE, HTCAPTION, HWND_TOPMOST,
     ICONINFO, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_DESTROY, WM_HOTKEY, WM_LBUTTONDOWN, WM_NCLBUTTONDOWN,
-    WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_USER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
+    TPM_LEFTALIGN, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_DESTROY, WM_HOTKEY, WM_LBUTTONDOWN,
+    WM_NCLBUTTONDOWN, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_USER, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const WM_TRAY: u32 = WM_USER + 42;
+pub const WM_SHOW_STUDIO: u32 = WM_USER + 43;
 const MENU_OPEN_STUDIO: usize = 1001;
 const MENU_TEST_ANIM: usize = 1002;
 const MENU_NEXT_ANIM: usize = 1003;
@@ -146,7 +148,7 @@ fn position_overlay(hwnd: HWND, settings: &AppSettings) {
         ),
         PositionPreset::Custom if settings.custom_left >= -500.0 && settings.custom_top >= -40.0 => (
             settings.custom_left.round() as i32,
-            settings.custom_top.round() as i32,
+            (settings.custom_top.round() as i32).clamp(mon.bounds.top - 40, mon.bounds.bottom - 120),
         ),
         _ => (
             mon.bounds.left + (mw - w) / 2,
@@ -178,6 +180,23 @@ fn build_vinyl_hicon() -> Option<windows::Win32::UI::WindowsAndMessaging::HICON>
         let _ = windows::Win32::Graphics::Gdi::DeleteObject(hbm_mask);
         icon
     }
+}
+
+pub fn try_show_studio_win32() -> bool {
+    unsafe {
+        if let Ok(hwnd) = windows::Win32::UI::WindowsAndMessaging::FindWindowW(
+            None,
+            w!("SözAkışı Stüdyo"),
+        ) {
+            if !hwnd.0.is_null() {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+                let _ = SetForegroundWindow(hwnd);
+                return true;
+            }
+        }
+    }
+    false
 }
 
 unsafe extern "system" fn wnd_proc(
@@ -241,15 +260,28 @@ unsafe extern "system" fn wnd_proc(
         WM_TRAY => {
             let ev = (lparam.0 & 0xFFFF) as u32;
             if ev == 0x0203 /* WM_LBUTTONDBLCLK */ {
-                if let Some(st) = GLOBAL_STATE.lock().unwrap().as_ref() {
-                    st.open_studio_flag.store(true, Ordering::Release);
+                if let Some(st) = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                    st.studio_visible.store(true, Ordering::Release);
+                    if !try_show_studio_win32() {
+                        st.open_studio_flag.store(true, Ordering::Release);
+                    }
                 }
             } else if ev == WM_RBUTTONUP {
                 show_tray_menu(hwnd);
             }
             return LRESULT(0);
         }
+        WM_SHOW_STUDIO => {
+            if let Some(st) = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                st.studio_visible.store(true, Ordering::Release);
+                if !try_show_studio_win32() {
+                    st.open_studio_flag.store(true, Ordering::Release);
+                }
+            }
+            return LRESULT(0);
+        }
         WM_DESTROY => {
+            crate::state::log_line("Overlay WM_DESTROY alındı");
             PostQuitMessage(0);
             return LRESULT(0);
         }
@@ -306,7 +338,12 @@ unsafe fn show_tray_menu(hwnd: HWND) {
 
     if let Some(st) = GLOBAL_STATE.lock().unwrap().as_ref() {
         match cmd.0 as usize {
-            MENU_OPEN_STUDIO => st.open_studio_flag.store(true, Ordering::Release),
+            MENU_OPEN_STUDIO => {
+                st.studio_visible.store(true, Ordering::Release);
+                if !try_show_studio_win32() {
+                    st.open_studio_flag.store(true, Ordering::Release);
+                }
+            }
             MENU_TEST_ANIM => st.push_demo(),
             MENU_NEXT_ANIM => { st.cycle_animation(1); }
             MENU_TOGGLE_VIS => st.update_settings(|s| s.overlay_enabled = !s.overlay_enabled),
@@ -383,8 +420,13 @@ pub fn run_overlay_loop(state: SharedState) {
             state.assets_dir.join("fonts"),
             AppSettings::user_fonts_dir(),
         ];
-        let mut renderer = D2DRenderer::new(hwnd, OVERLAY_WIDTH, OVERLAY_HEIGHT, font_dirs)
-            .expect("Direct2D / DirectComposition başlatılamadı");
+        let mut renderer = match D2DRenderer::new(hwnd, OVERLAY_WIDTH, OVERLAY_HEIGHT, font_dirs.clone()) {
+            Ok(r) => r,
+            Err(e) => {
+                crate::state::log_line(&format!("Direct2D ilk başlatma hatası: {e:?}"));
+                return;
+            }
+        };
 
         let mut last_settings_rev = 0u64;
         let mut last_cmd_seq = 0u64;
@@ -478,7 +520,14 @@ pub fn run_overlay_loop(state: SharedState) {
             let active = renderer.has_active_slots() || unlocked;
 
             if active {
-                let _ = renderer.render_frame(&state);
+                if let Err(err) = renderer.render_frame(&state) {
+                    crate::state::log_line(&format!("Direct2D çizim hatası, yeniden oluşturuluyor: {err:?}"));
+                    if let Ok(new_r) = D2DRenderer::new(hwnd, OVERLAY_WIDTH, OVERLAY_HEIGHT, font_dirs.clone()) {
+                        renderer = new_r;
+                    } else {
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                }
                 was_dirty = true;
                 // DComposition Present(1,0) already paces cleanly to monitor VSync (144 Hz)!
             } else if was_dirty {

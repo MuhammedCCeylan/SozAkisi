@@ -49,6 +49,7 @@ pub struct StudioApp {
     preview_start: Instant,
     status_msg: Option<(String, Instant)>,
     logo_tex: Option<egui::TextureHandle>,
+    was_visible: bool,
     rt: tokio::runtime::Handle,
 }
 
@@ -79,6 +80,7 @@ impl StudioApp {
             preview_start: Instant::now(),
             status_msg: None,
             logo_tex,
+            was_visible: true,
             rt,
         }
     }
@@ -260,9 +262,10 @@ impl StudioApp {
                     ui.label(RichText::new("Stüdyo").font(Self::body_font(13.0)).color(FG_MUTED));
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Window Close (hides studio to tray; overlay keeps running!)
+                        // Hide Studio cleanly without destroying winit's single-use EventLoop!
                         if icon_window_btn(ui, "win_close", true) {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            self.state.studio_visible.store(false, Ordering::Release);
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                         }
                         if icon_window_btn(ui, "win_min", false) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -942,6 +945,30 @@ impl StudioApp {
 
 impl eframe::App for StudioApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Intercept OS close (Alt+F4 / taskbar close) so winit's single-use EventLoop stays alive for reopening!
+        if ctx.input(|i| i.viewport().close_requested()) && !self.state.quit_flag.load(Ordering::Acquire) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.state.studio_visible.store(false, Ordering::Release);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            return;
+        }
+        if self.state.quit_flag.load(Ordering::Acquire) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+
+        let want_vis = self.state.studio_visible.load(Ordering::Acquire);
+        if want_vis && !self.was_visible {
+            self.was_visible = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        } else if !want_vis {
+            self.was_visible = false;
+            ctx.request_repaint_after(std::time::Duration::from_millis(180));
+            return;
+        }
+
         self.handle_dropped_files(ctx);
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
 
@@ -1349,10 +1376,15 @@ pub fn run_studio_window(state: SharedState, rt: tokio::runtime::Handle) {
     };
 
     let st_clone = state.clone();
-    let _ = eframe::run_native(
+    state.studio_visible.store(true, Ordering::Release);
+    let res = eframe::run_native(
         "SözAkışı Stüdyo",
         options,
         Box::new(move |cc| Ok(Box::new(StudioApp::new(cc, st_clone, rt)))),
     );
+    if let Err(e) = res {
+        crate::state::log_line(&format!("Studio eframe hatası: {e}"));
+    }
     state.studio_alive.store(false, Ordering::SeqCst);
+    state.studio_visible.store(false, Ordering::Release);
 }

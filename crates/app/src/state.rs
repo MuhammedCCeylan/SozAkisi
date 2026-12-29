@@ -37,6 +37,7 @@ pub struct SharedState {
     pub demo_seq: Arc<AtomicU64>,
     pub fps_estimate: Arc<AtomicU32>,
     pub open_studio_flag: Arc<AtomicBool>,
+    pub studio_visible: Arc<AtomicBool>,
     pub studio_alive: Arc<AtomicBool>,
     pub quit_flag: Arc<AtomicBool>,
     pub toast_notice: Arc<RwLock<Option<(String, Instant)>>>,
@@ -78,6 +79,7 @@ impl SharedState {
             demo_seq: Arc::new(AtomicU64::new(0)),
             fps_estimate: Arc::new(AtomicU32::new(0)),
             open_studio_flag: Arc::new(AtomicBool::new(false)),
+            studio_visible: Arc::new(AtomicBool::new(false)),
             studio_alive: Arc::new(AtomicBool::new(false)),
             quit_flag: Arc::new(AtomicBool::new(false)),
             toast_notice: Arc::new(RwLock::new(None)),
@@ -176,6 +178,18 @@ pub fn locate_assets_dir() -> PathBuf {
         return cwd;
     }
     AppSettings::app_data_dir()
+}
+
+pub fn log_line(msg: &str) {
+    use std::io::Write;
+    let path = AppSettings::app_data_dir().join("sozakisi.log");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "[{ts}] {msg}");
+    }
 }
 
 pub fn set_windows_startup(enable: bool) {

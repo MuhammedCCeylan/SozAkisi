@@ -219,11 +219,18 @@ pub fn score_candidate(
     tempo_variant: TempoVariant,
 ) -> f64 {
     let title_sim = token_similarity(target_title, cand_title);
+    // Reject completely unrelated songs (e.g. documentaries/Shorts matching by duration alone!)
+    if !target_title.trim().is_empty() && title_sim < 0.35 {
+        return 0.0;
+    }
     let artist_sim = if target_artist.trim().is_empty() {
         0.55
     } else {
         token_similarity(target_artist, cand_artist)
     };
+    if !target_artist.trim().is_empty() && title_sim < 0.65 && artist_sim < 0.25 {
+        return 0.0;
+    }
 
     let mut score = title_sim * 48.0 + artist_sim * 30.0;
     if has_word_sync {
@@ -289,5 +296,23 @@ mod tests {
         assert!(detect_turkish_corruption(broken, "Kuzu Kuzu", "Tarkan"));
         let good = "Bak kırıldı kolum kanadım, olmadı tutunamadım, zor yokluğun çok zor ağlamadım";
         assert!(!detect_turkish_corruption(good, "Kuzu Kuzu", "Tarkan"));
+    }
+
+    #[test]
+    fn rejects_unrelated_song_matching_only_duration() {
+        let s = score_candidate(
+            "İlginç",
+            "Ülkelerin En Çok Aranan Suçluları",
+            180.0,
+            "Random Artist",
+            "Random Song",
+            180.0,
+            true,
+            true,
+            false,
+            false,
+            TempoVariant::Normal,
+        );
+        assert_eq!(s, 0.0);
     }
 }

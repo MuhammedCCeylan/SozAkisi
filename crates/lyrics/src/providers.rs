@@ -306,7 +306,10 @@ pub async fn search_kugou(
             let art = item.get("singername").and_then(Value::as_str).unwrap_or("").to_string();
             let album = item.get("album_name").and_then(Value::as_str).unwrap_or("").to_string();
             let dur = item.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
-            let score = score_candidate(artist, title, duration_sec, &art, &name, dur, true, true, false, false, variant) - 10.0;
+            let score = score_candidate(artist, title, duration_sec, &art, &name, dur, true, false, false, false, variant) - 10.0;
+            if score < 38.0 {
+                continue;
+            }
             out.push(LyricSearchResult {
                 id: format!("{hash}:{}", dur.round() as u64 * 1000),
                 provider: "KuGou".into(),
@@ -315,7 +318,7 @@ pub async fn search_kugou(
                 album_name: album,
                 duration_sec: dur,
                 is_synced: true,
-                has_word_sync: true,
+                has_word_sync: false,
                 is_instrumental: false,
                 synced_raw: None,
                 plain_raw: None,
@@ -347,7 +350,21 @@ pub async fn fetch_kugou_by_id(client: &reqwest::Client, composite_id: &str) -> 
     let dr: Value = client.get(&dl_url).send().await.ok()?.json().await.ok()?;
     let content = dr.get("content")?.as_str()?;
     let lines = decode_krc_and_parse(content).ok()?;
-    Some((lines, content.to_string()))
+    // Reject KuGou instrumental placeholder ("纯音乐，请欣赏")
+    let meaningful: Vec<LyricLine> = lines
+        .into_iter()
+        .filter(|l| {
+            let t = l.text.trim();
+            !t.is_empty()
+                && !t.contains("纯音乐")
+                && !t.contains("没有填词")
+                && !t.eq_ignore_ascii_case("pure music, please enjoy")
+        })
+        .collect();
+    if meaningful.is_empty() {
+        return None;
+    }
+    Some((meaningful, content.to_string()))
 }
 
 pub async fn try_youtube_timedtext(client: &reqwest::Client, video_id: &str) -> Option<Vec<LyricLine>> {
