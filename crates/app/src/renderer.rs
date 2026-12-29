@@ -224,6 +224,7 @@ pub struct D2DRenderer {
     last_font_dirs: Vec<PathBuf>,
     frame_counter: u32,
     fps_timer: Instant,
+    start_instant: Instant,
 }
 
 impl D2DRenderer {
@@ -344,6 +345,7 @@ impl D2DRenderer {
                 last_font_dirs: font_dirs,
                 frame_counter: 0,
                 fps_timer: Instant::now(),
+                start_instant: Instant::now(),
             })
         }
     }
@@ -655,6 +657,11 @@ impl D2DRenderer {
                     replaced_by_next: slot.replaced_by_next,
                     reduced_motion: settings.reduced_motion,
                     beat_energy: snap.beat_energy,
+                    beat_hit: snap.beat_hit,
+                    hype_level: snap.hype_level,
+                    hype_enabled: settings.hype_mode_enabled,
+                    hype_intensity: settings.hype_intensity,
+                    wall_time_sec: self.start_instant.elapsed().as_secs_f32(),
                     user_bounce: settings.launch_bounce,
                     user_softness: settings.fall_softness,
                     user_rise_px: settings.launch_distance_px,
@@ -734,19 +741,20 @@ impl D2DRenderer {
                     );
 
                     // Soft outer ambient halo stroke (replaces slow WPF Gaussian blur at 100x speed!)
-                    if settings.shadow_opacity > 0.02 && stroke_w > 0.2 {
-                        self.brush_halo.SetColor(&rgba(
-                            stroke_rgb[0],
-                            stroke_rgb[1],
-                            stroke_rgb[2],
-                            settings.shadow_opacity * 0.28 * pose.opacity,
-                        ));
-                        let halo_xf = mul_mat(base_xf, trans_mat(0.0, 1.8));
+                    // Flashes electric crimson-coral subtly during explosive hype drops!
+                    if (settings.shadow_opacity > 0.02 || pose.hype_flash > 0.08) && stroke_w > 0.2 {
+                        let hf = pose.hype_flash.clamp(0.0, 1.0);
+                        let hr = (stroke_rgb[0] as f32 + (255.0 - stroke_rgb[0] as f32) * hf * 0.95) as u8;
+                        let hg = (stroke_rgb[1] as f32 + (59.0 - stroke_rgb[1] as f32) * hf * 0.95) as u8;
+                        let hb = (stroke_rgb[2] as f32 + (71.0 - stroke_rgb[2] as f32) * hf * 0.95) as u8;
+                        let h_alpha = ((settings.shadow_opacity * 0.28 + hf * 0.42) * pose.opacity).clamp(0.0, 0.95);
+                        self.brush_halo.SetColor(&rgba(hr, hg, hb, h_alpha));
+                        let halo_xf = mul_mat(base_xf, trans_mat(0.0, if hf > 0.2 { 0.0 } else { 1.8 }));
                         self.d2d_ctx.SetTransform(&halo_xf);
                         self.d2d_ctx.DrawGeometry(
                             &g.geometry,
                             &self.brush_halo,
-                            stroke_w * 1.95,
+                            stroke_w * (1.95 + hf * 0.75),
                             &self.round_stroke,
                         );
                     }

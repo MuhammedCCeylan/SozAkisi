@@ -63,6 +63,8 @@ pub struct AppSettings {
     pub idle_hide_sec: f64,
     pub reduced_motion: bool,
     pub enable_wasapi_beat: bool,
+    pub hype_mode_enabled: bool,
+    pub hype_intensity: f32,
 
     // Sync & sources
     pub global_offset_sec: f64,
@@ -119,6 +121,8 @@ impl Default for AppSettings {
             idle_hide_sec: 5.2,
             reduced_motion: false,
             enable_wasapi_beat: false,
+            hype_mode_enabled: false,
+            hype_intensity: 0.85,
 
             global_offset_sec: 0.0,
             auto_speed_scale: true,

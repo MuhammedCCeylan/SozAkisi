@@ -94,7 +94,7 @@ impl SharedState {
         let pear_port = s.pear_api_port;
         let pear_tok = s.pear_api_token.clone();
         let only_yt = s.only_youtube_sources;
-        let beat = s.enable_wasapi_beat;
+        let beat = s.enable_wasapi_beat || s.hype_mode_enabled;
         let start_win = s.start_with_windows;
         drop(s);
         self.media.update_config(pear_port, pear_tok, only_yt, beat);

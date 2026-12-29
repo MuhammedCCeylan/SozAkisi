@@ -60,7 +60,7 @@ fn main() {
         settings.pear_api_port,
         settings.pear_api_token.clone(),
         settings.only_youtube_sources,
-        settings.enable_wasapi_beat,
+        settings.enable_wasapi_beat || settings.hype_mode_enabled,
     );
     let state = SharedState::new(settings.clone(), media, lyrics, assets_dir.clone());
 

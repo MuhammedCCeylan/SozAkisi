@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, ReleaseCapture, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_DOWN,
-    VK_K, VK_L, VK_LEFT, VK_RIGHT, VK_UP,
+    VK_H, VK_K, VK_L, VK_LEFT, VK_RIGHT, VK_UP,
 };
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
@@ -39,6 +39,7 @@ const MENU_NEXT_ANIM: usize = 1003;
 const MENU_TOGGLE_VIS: usize = 1004;
 const MENU_TOGGLE_LOCK: usize = 1005;
 const MENU_EXIT: usize = 1006;
+const MENU_TOGGLE_HYPE: usize = 1007;
 
 const HK_TOGGLE_VIS: i32 = 1;
 const HK_NEXT_ANIM: i32 = 2;
@@ -46,6 +47,7 @@ const HK_PREV_ANIM: i32 = 3;
 const HK_OFFSET_UP: i32 = 4;
 const HK_OFFSET_DN: i32 = 5;
 const HK_LOCK: i32 = 6;
+const HK_HYPE: i32 = 7;
 
 pub const OVERLAY_WIDTH: u32 = 1480;
 pub const OVERLAY_HEIGHT: u32 = 320;
@@ -252,6 +254,9 @@ unsafe extern "system" fn wnd_proc(
                     HK_LOCK => {
                         st.update_settings(|s| s.is_locked = !s.is_locked);
                     }
+                    HK_HYPE => {
+                        st.update_settings(|s| s.hype_mode_enabled = !s.hype_mode_enabled);
+                    }
                     _ => {}
                 }
             }
@@ -293,18 +298,24 @@ unsafe extern "system" fn wnd_proc(
 unsafe fn show_tray_menu(hwnd: HWND) {
     let Ok(menu) = CreatePopupMenu() else { return };
     let st_guard = GLOBAL_STATE.lock().unwrap();
-    let (enabled, locked) = st_guard
+    let (enabled, locked, hype) = st_guard
         .as_ref()
         .map(|s| {
             let cfg = s.settings.read().unwrap();
-            (cfg.overlay_enabled, cfg.is_locked)
+            (cfg.overlay_enabled, cfg.is_locked, cfg.hype_mode_enabled)
         })
-        .unwrap_or((true, true));
+        .unwrap_or((true, true, false));
     drop(st_guard);
 
     let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN_STUDIO, w!("Stüdyoyu aç"));
     let _ = AppendMenuW(menu, MF_STRING, MENU_TEST_ANIM, w!("Animasyonu test et"));
     let _ = AppendMenuW(menu, MF_STRING, MENU_NEXT_ANIM, w!("Sonraki animasyon (Ctrl+Alt+→)"));
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING,
+        MENU_TOGGLE_HYPE,
+        if hype { w!("Çıldırma modu: AÇIK (Ctrl+Alt+H)") } else { w!("Çıldırma modu: KAPALI (Ctrl+Alt+H)") },
+    );
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
     let _ = AppendMenuW(
         menu,
@@ -348,6 +359,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             MENU_NEXT_ANIM => { st.cycle_animation(1); }
             MENU_TOGGLE_VIS => st.update_settings(|s| s.overlay_enabled = !s.overlay_enabled),
             MENU_TOGGLE_LOCK => st.update_settings(|s| s.is_locked = !s.is_locked),
+            MENU_TOGGLE_HYPE => st.update_settings(|s| s.hype_mode_enabled = !s.hype_mode_enabled),
             MENU_EXIT => st.quit_flag.store(true, Ordering::Release),
             _ => {}
         }
@@ -397,6 +409,7 @@ pub fn run_overlay_loop(state: SharedState) {
         let _ = RegisterHotKey(hwnd, HK_OFFSET_UP, mods, VK_UP.0 as u32);
         let _ = RegisterHotKey(hwnd, HK_OFFSET_DN, mods, VK_DOWN.0 as u32);
         let _ = RegisterHotKey(hwnd, HK_LOCK, mods, VK_K.0 as u32);
+        let _ = RegisterHotKey(hwnd, HK_HYPE, mods, VK_H.0 as u32);
 
         // System tray icon
         let hicon = build_vinyl_hicon();
@@ -552,6 +565,7 @@ pub fn run_overlay_loop(state: SharedState) {
         let _ = UnregisterHotKey(hwnd, HK_OFFSET_UP);
         let _ = UnregisterHotKey(hwnd, HK_OFFSET_DN);
         let _ = UnregisterHotKey(hwnd, HK_LOCK);
+        let _ = UnregisterHotKey(hwnd, HK_HYPE);
         let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
         if let Some(ic) = hicon {
             let _ = DestroyIcon(ic);

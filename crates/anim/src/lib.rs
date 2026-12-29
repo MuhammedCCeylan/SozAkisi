@@ -106,6 +106,11 @@ pub struct EvalContext {
     pub replaced_by_next: bool,
     pub reduced_motion: bool,
     pub beat_energy: f32,
+    pub beat_hit: f32,
+    pub hype_level: f32,
+    pub hype_enabled: bool,
+    pub hype_intensity: f32,
+    pub wall_time_sec: f32,
     // Live user slider overrides
     pub user_bounce: f32,
     pub user_softness: f32,
@@ -125,6 +130,8 @@ pub struct GlyphPose {
     pub opacity: f32,
     /// 0.0 = outline only, 1.0 = full bright fill (for karaoke_sweep)
     pub fill_progress: f32,
+    /// 0.0 = calm baseline, 1.0 = explosive drop/hype glow flash
+    pub hype_flash: f32,
 }
 
 /// Closed-form damped harmonic spring normalized from 0 (at t=0) -> 1 (at rest).
@@ -171,6 +178,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
             scale_y: 1.0,
             opacity: enter_p * (1.0 - exit_p),
             fill_progress: 1.0,
+            hype_flash: 0.0,
         };
     }
 
@@ -196,7 +204,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
 
     let line_frac = (ctx.age_sec / ctx.hold_sec.max(0.6)).clamp(0.0, 1.0);
 
-    match preset.mode {
+    let mut pose = match preset.mode {
         MotionMode::SpringPopFall => {
             let s = damped_spring_unit(ctx.age_sec, stiffness, damping_ratio);
             let float_y = if ctx.age_sec > 0.35 && !ctx.is_exiting {
@@ -218,6 +226,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
                 scale_y: scale * exit_scale,
                 opacity: (enter_op * exit_op).clamp(0.0, 1.0),
                 fill_progress: 1.0,
+                hype_flash: 0.0,
             }
         }
 
@@ -267,6 +276,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
                 scale_y: enter_scale * exit_scale,
                 opacity: (enter_op * exit_op).clamp(0.0, 1.0),
                 fill_progress: 1.0,
+                hype_flash: 0.0,
             }
         }
 
@@ -288,6 +298,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
                 scale_y: cos_a,
                 opacity: (enter_op * exit_op).clamp(0.0, 1.0),
                 fill_progress: 1.0,
+                hype_flash: 0.0,
             }
         }
 
@@ -307,6 +318,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
                 scale_y: 0.94 + 0.06 * s,
                 opacity: (enter_op * exit_op).clamp(0.0, 1.0),
                 fill_progress: fill,
+                hype_flash: 0.0,
             }
         }
 
@@ -332,6 +344,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
                 scale_y: sc,
                 opacity: op.clamp(0.0, 1.0),
                 fill_progress: 1.0,
+                hype_flash: 0.0,
             }
         }
 
@@ -349,6 +362,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
                 scale_y: 1.0,
                 opacity: op.clamp(0.0, 1.0),
                 fill_progress: 1.0,
+                hype_flash: 0.0,
             }
         }
 
@@ -371,6 +385,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
                 scale_y: sc,
                 opacity: op.clamp(0.0, 1.0),
                 fill_progress: 1.0,
+                hype_flash: 0.0,
             }
         }
 
@@ -388,6 +403,7 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
                 scale_y: 0.94 + 0.06 * p,
                 opacity: op.clamp(0.0, 1.0),
                 fill_progress: 1.0,
+                hype_flash: 0.0,
             }
         }
 
@@ -405,9 +421,45 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
                 scale_y: sc,
                 opacity: op.clamp(0.0, 1.0),
                 fill_progress: 1.0,
+                hype_flash: 0.0,
             }
         }
+    };
+
+    // Optional toggleable Hype / Drop chaos modifier layered on top of ANY preset!
+    if ctx.hype_enabled && !ctx.is_exiting {
+        let intensity = ctx.hype_intensity.clamp(0.0, 1.6);
+        let hype = ctx.hype_level.clamp(0.0, 1.0);
+        let hit = ctx.beat_hit.clamp(0.0, 1.0);
+        let energy = ctx.beat_energy.clamp(0.0, 1.0);
+
+        // Smooth ramp: calm during quiet verses, goes wild during drops/choruses/screams!
+        let craze = ((hype - 0.18).max(0.0) / 0.82).powf(1.2) * intensity;
+        let punch = (hit * 0.80 + energy * 0.25).clamp(0.0, 1.1) * intensity;
+
+        let t = ctx.wall_time_sec;
+        let gi = glyph.index as f32;
+        let phase_x = t * 44.0 + gi * 1.93;
+        let phase_y = t * 53.0 + gi * 2.71;
+        let phase_r = t * 38.0 + gi * 1.47;
+
+        let jitter_amp = (craze * 8.5 + punch * 3.8 * hype).clamp(0.0, 18.0);
+        let jx = (phase_x.sin() * 0.65 + (phase_x * 1.7).cos() * 0.35) * jitter_amp;
+        let jy = (phase_y.cos() * 0.65 + (phase_y * 1.5).sin() * 0.35) * jitter_amp
+            - punch * 14.0 * (0.45 + 0.55 * hype) * ((gi * 0.9 - t * 9.0).sin().abs());
+
+        let tilt = phase_r.sin() * (craze * 0.16 + hit * hype * 0.08).clamp(0.0, 0.26);
+        let scale_pump = 1.0 + (punch * 0.13 + craze * 0.06).clamp(0.0, 0.26);
+
+        pose.dx += jx;
+        pose.dy += jy;
+        pose.rotation_rad += tilt;
+        pose.scale_x *= scale_pump;
+        pose.scale_y *= scale_pump;
+        pose.hype_flash = (hit * (0.35 + 0.65 * hype) * intensity).clamp(0.0, 1.0);
     }
+
+    pose
 }
 
 pub fn builtin_presets() -> Vec<AnimationPreset> {
@@ -620,6 +672,11 @@ mod tests {
             replaced_by_next: false,
             reduced_motion: false,
             beat_energy: 0.0,
+            beat_hit: 0.0,
+            hype_level: 0.0,
+            hype_enabled: false,
+            hype_intensity: 0.85,
+            wall_time_sec: 1.5,
             user_bounce: 0.65,
             user_softness: 0.70,
             user_rise_px: 120.0,
@@ -649,5 +706,40 @@ mod tests {
         assert!((s - 1.0).abs() < 0.01);
         let peak = damped_spring_unit(0.19, 300.0, 0.5);
         assert!(peak > 1.02, "underdamped spring should overshoot nicely");
+    }
+
+    #[test]
+    fn hype_mode_is_inert_when_off_and_active_on_drop() {
+        let preset = builtin_presets().into_iter().find(|p| p.id == "spring_pop_fall").unwrap();
+        let g = sample_glyph(0.0);
+        let off_ctx = EvalContext {
+            age_sec: 1.5,
+            hold_sec: 3.0,
+            is_exiting: false,
+            exit_age_sec: 0.0,
+            replaced_by_next: false,
+            reduced_motion: false,
+            beat_energy: 1.0,
+            beat_hit: 1.0,
+            hype_level: 1.0,
+            hype_enabled: false,
+            hype_intensity: 1.0,
+            wall_time_sec: 1.23,
+            user_bounce: 0.65,
+            user_softness: 0.70,
+            user_rise_px: 120.0,
+            user_orbital_radius_px: 1100.0,
+            user_orbital_angle_deg: 28.0,
+            user_orbital_reverse: false,
+        };
+        let p_off = evaluate_glyph(&preset, &g, &off_ctx);
+        assert_eq!(p_off.hype_flash, 0.0);
+        assert_eq!(p_off.rotation_rad, 0.0);
+
+        let on_ctx = EvalContext { hype_enabled: true, ..off_ctx };
+        let p_on = evaluate_glyph(&preset, &g, &on_ctx);
+        assert!(p_on.scale_x > p_off.scale_x + 0.05, "hype should pump scale on drop");
+        assert!(p_on.hype_flash > 0.5, "hype should flash glow on drop hit");
+        assert!(p_on.dx.is_finite() && p_on.dy.is_finite() && p_on.rotation_rad.is_finite());
     }
 }

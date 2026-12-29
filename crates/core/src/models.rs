@@ -163,6 +163,8 @@ pub struct MediaSnapshot {
     pub pear_reachable: bool,
     pub pear_needs_auth: bool,
     pub beat_energy: f32,
+    pub beat_hit: f32,
+    pub hype_level: f32,
 }
 
 impl Default for MediaSnapshot {
@@ -176,6 +178,8 @@ impl Default for MediaSnapshot {
             pear_reachable: false,
             pear_needs_auth: false,
             beat_energy: 0.0,
+            beat_hit: 0.0,
+            hype_level: 0.0,
         }
     }
 }

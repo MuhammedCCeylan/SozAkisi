@@ -33,7 +33,7 @@ impl MediaController {
 
         let pear_state = Arc::new(RwLock::new(pear::PearState::default()));
         let gsmtc_state = Arc::new(RwLock::new(gsmtc::GsmtcState::default()));
-        let beat_val = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let audio_signals = beat::AudioSignals::new();
 
         // Spawn Pear Desktop WebSocket probe/client
         {
@@ -57,29 +57,29 @@ impl MediaController {
                 .expect("GSMTC thread");
         }
 
-        // Spawn optional WASAPI loopback beat energy thread
+        // Spawn optional WASAPI loopback beat/drop energy thread
         {
             let enabled = ctrl.beat_enabled.clone();
-            let b_val = beat_val.clone();
+            let sigs = audio_signals.clone();
             std::thread::Builder::new()
                 .name("sozakisi-beat".into())
                 .spawn(move || {
-                    beat::run_beat_loop(enabled, b_val);
+                    beat::run_beat_loop(enabled, sigs);
                 })
                 .expect("WASAPI beat thread");
         }
 
-        // Coordinator merger loop (~25Hz smooth position interpolation)
+        // Coordinator merger loop (~35Hz smooth position + audio reactivity)
         {
             let snap_out = ctrl.snapshot.clone();
             let p_state = pear_state;
             let g_state = gsmtc_state;
-            let b_val = beat_val;
+            let sigs = audio_signals;
             tokio::spawn(async move {
-                let mut interval = tokio::time::interval(Duration::from_millis(40));
+                let mut interval = tokio::time::interval(Duration::from_millis(28));
                 loop {
                     interval.tick().await;
-                    let energy = f32::from_bits(b_val.load(Ordering::Relaxed));
+                    let (energy, hit, hype) = sigs.read();
 
                     let (pear_conn, pear_reach, pear_auth, pear_track, pear_pos, pear_play) = {
                         let p = p_state.read().unwrap();
@@ -103,6 +103,8 @@ impl MediaController {
                             pear_reachable: pear_reach,
                             pear_needs_auth: pear_auth,
                             beat_energy: energy,
+                            beat_hit: hit,
+                            hype_level: hype,
                         }
                     } else {
                         let g = g_state.read().unwrap();
@@ -115,6 +117,8 @@ impl MediaController {
                             pear_reachable: pear_reach,
                             pear_needs_auth: pear_auth,
                             beat_energy: energy,
+                            beat_hit: hit,
+                            hype_level: hype,
                         }
                     };
 

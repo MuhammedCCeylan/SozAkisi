@@ -480,6 +480,18 @@ impl StudioApp {
         let exiting = t >= 2.25;
         let exit_age = if exiting { t - 2.25 } else { 0.0 };
 
+        let snap = self.state.snapshot();
+        let sim_hype = if settings.hype_mode_enabled {
+            if snap.hype_level > 0.05 { snap.hype_level } else { ((t * 1.9).sin().max(0.0)).powf(1.2) }
+        } else {
+            0.0
+        };
+        let sim_hit = if settings.hype_mode_enabled {
+            if snap.beat_hit > 0.05 { snap.beat_hit } else { ((t * 6.0).sin().max(0.0)).powf(4.0) }
+        } else {
+            0.0
+        };
+
         let ctx = EvalContext {
             age_sec: t,
             hold_sec: 2.25,
@@ -487,7 +499,12 @@ impl StudioApp {
             exit_age_sec: exit_age,
             replaced_by_next: false,
             reduced_motion: settings.reduced_motion,
-            beat_energy: ((t * 5.0).sin().max(0.0)).powf(3.0) * 0.7,
+            beat_energy: snap.beat_energy.max(((t * 5.0).sin().max(0.0)).powf(3.0) * 0.7),
+            beat_hit: sim_hit,
+            hype_level: sim_hype,
+            hype_enabled: settings.hype_mode_enabled,
+            hype_intensity: settings.hype_intensity,
+            wall_time_sec: self.preview_start.elapsed().as_secs_f32(),
             user_bounce: settings.launch_bounce,
             user_softness: settings.fall_softness,
             user_rise_px: 54.0,
@@ -587,6 +604,52 @@ impl StudioApp {
         ui.add_space(10.0);
         let mut s = self.state.settings.read().unwrap().clone();
         let mut changed = false;
+        let snap = self.state.snapshot();
+
+        section_card(ui, "Çıldırma / drop modu (sese ve vurgulara tepkili)", |ui| {
+            changed |= toggle_switch(ui, &mut s.hype_mode_enabled, "Şarkının heyecanlı kısımlarında ve bas vuruşlarında yazılar coşsun");
+            if s.hype_mode_enabled {
+                ui.add_space(4.0);
+                changed |= styled_slider(
+                    ui,
+                    &mut s.hype_intensity,
+                    0.2..=1.5,
+                    "Coşku ve titreşim şiddeti",
+                    |v| format!("%{:.0}", v * 100.0),
+                );
+                ui.add_space(4.0);
+                let mood = if snap.hype_level >= 0.65 {
+                    ("COŞTU!", ACCENT)
+                } else if snap.hype_level >= 0.30 {
+                    ("Yükseliyor", STATUS_WARN)
+                } else {
+                    ("Sakin", FG_MUTED)
+                };
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Canlı coşku seviyesi").font(Self::body_font(13.0)).color(FG_SECONDARY));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(mood.0).font(Self::bold_font(13.0)).color(mood.1));
+                    });
+                });
+                let (mr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
+                ui.painter().rect_filled(mr, 4.0, Color32::from_rgb(0x28, 0x28, 0x32));
+                let fill_w = mr.width() * snap.hype_level.clamp(0.0, 1.0);
+                let bar_col = if snap.beat_hit > 0.4 {
+                    Color32::from_rgb(0xFF, 0x7A, 0x59)
+                } else {
+                    mood.1
+                };
+                ui.painter().rect_filled(Rect::from_min_size(mr.min, Vec2::new(fill_w, mr.height())), 4.0, bar_col);
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Kısayol: Ctrl + Alt + H ile istediğin an açıp kapatabilirsin.")
+                        .font(Self::body_font(12.0))
+                        .color(FG_MUTED),
+                );
+            }
+        });
+
+        ui.add_space(12.0);
 
         section_card(ui, "Hareket ve yörünge ayarları", |ui| {
             changed |= styled_slider(ui, &mut s.launch_distance_px, 24.0..=220.0, "Alttan yükselme mesafesi", |v| format!("{v:.0} px"));
@@ -881,6 +944,7 @@ impl StudioApp {
         section_card(ui, "Klavye kısayolları", |ui| {
             for (keys, desc) in [
                 ("Ctrl + Alt + L", "Söz katmanını gizle veya göster"),
+                ("Ctrl + Alt + H", "Çıldırma / drop modunu aç veya kapat"),
                 ("Ctrl + Alt + → / ←", "Sonraki / önceki animasyon preset'i"),
                 ("Ctrl + Alt + ↑ / ↓", "Senkron kaymasını ±0.1 sn ayarla"),
                 ("Ctrl + Alt + K", "Konum kilidini aç veya kapat"),
