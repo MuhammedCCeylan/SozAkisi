@@ -291,8 +291,8 @@ async fn run_sync_coordinator(state: SharedState) {
             .words
             .iter()
             .map(|w| {
-                let sf = ((w.start_sec - active.timestamp_sec) / line_dur).clamp(0.0, 1.0) as f32;
-                let ef = ((w.end_sec - active.timestamp_sec) / line_dur).clamp(sf as f64 + 0.04, 1.0) as f32;
+                let sf = ((w.start_sec - active.timestamp_sec) / line_dur).clamp(0.0, 0.96) as f32;
+                let ef = ((w.end_sec - active.timestamp_sec) / line_dur).clamp((sf as f64 + 0.02).min(1.0), 1.0) as f32;
                 (w.char_start, w.char_end, sf, ef)
             })
             .collect();
