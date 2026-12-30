@@ -262,10 +262,10 @@ impl StudioApp {
                     ui.label(RichText::new("Stüdyo").font(Self::body_font(13.0)).color(FG_MUTED));
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Hide Studio cleanly without destroying winit's single-use EventLoop!
+                        // Hide Studio cleanly via Win32 SW_HIDE (reliable on Windows; avoids eframe black frozen box!)
                         if icon_window_btn(ui, "win_close", true) {
                             self.state.studio_visible.store(false, Ordering::Release);
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                            crate::overlay::hide_studio_win32(&self.state);
                         }
                         if icon_window_btn(ui, "win_min", false) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -1033,12 +1033,17 @@ impl StudioApp {
 }
 
 impl eframe::App for StudioApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        BG_WINDOW.to_normalized_gamma_f32()
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Intercept OS close (Alt+F4 / taskbar close) so winit's single-use EventLoop stays alive for reopening!
         if ctx.input(|i| i.viewport().close_requested()) && !self.state.quit_flag.load(Ordering::Acquire) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.state.studio_visible.store(false, Ordering::Release);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.was_visible = false;
+            crate::overlay::hide_studio_win32(&self.state);
             return;
         }
         if self.state.quit_flag.load(Ordering::Acquire) {
@@ -1049,11 +1054,12 @@ impl eframe::App for StudioApp {
         let want_vis = self.state.studio_visible.load(Ordering::Acquire);
         if want_vis && !self.was_visible {
             self.was_visible = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            crate::overlay::try_show_studio_win32(&self.state);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         } else if !want_vis {
             self.was_visible = false;
+            crate::overlay::hide_studio_win32(&self.state);
             ctx.request_repaint_after(std::time::Duration::from_millis(1000));
             return;
         }
@@ -1489,4 +1495,5 @@ pub fn run_studio_window(state: SharedState, rt: tokio::runtime::Handle) {
     }
     state.studio_alive.store(false, Ordering::SeqCst);
     state.studio_visible.store(false, Ordering::Release);
+    state.studio_hwnd.store(0, Ordering::Release);
 }

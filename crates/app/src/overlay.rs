@@ -19,12 +19,13 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos, GetWindowLongW,
-    GetWindowRect, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassW,
+    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows, GetCursorPos,
+    GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindow,
+    IsWindowVisible, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassW,
     SendMessageW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos,
     ShowWindow, TrackPopupMenu, TranslateMessage, GWL_EXSTYLE, HTCAPTION, HWND_TOPMOST,
     ICONINFO, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
+    SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
     TPM_LEFTALIGN, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_DESTROY, WM_HOTKEY, WM_LBUTTONDOWN,
     WM_NCLBUTTONDOWN, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_USER, WNDCLASSW, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
@@ -184,19 +185,74 @@ fn build_vinyl_hicon() -> Option<windows::Win32::UI::WindowsAndMessaging::HICON>
     }
 }
 
-pub fn try_show_studio_win32() -> bool {
-    unsafe {
-        if let Ok(hwnd) = windows::Win32::UI::WindowsAndMessaging::FindWindowW(
-            None,
-            w!("SözAkışı Stüdyo"),
-        ) {
-            if !hwnd.0.is_null() {
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-                let _ = SetForegroundWindow(hwnd);
-                return true;
+pub fn find_studio_hwnd(state: &SharedState) -> Option<HWND> {
+    let cached = state.studio_hwnd.load(Ordering::Acquire);
+    if cached != 0 {
+        let hwnd = HWND(cached as *mut core::ffi::c_void);
+        if unsafe { IsWindow(hwnd).as_bool() } {
+            return Some(hwnd);
+        }
+        state.studio_hwnd.store(0, Ordering::Release);
+    }
+
+    struct SearchCtx {
+        pid: u32,
+        found: isize,
+    }
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut SearchCtx);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != ctx.pid {
+            return true.into();
+        }
+        let mut buf = [0u16; 64];
+        let len = GetWindowTextW(hwnd, &mut buf);
+        if len > 0 {
+            let title = String::from_utf16_lossy(&buf[..len as usize]);
+            if title == "SözAkışı Stüdyo" {
+                ctx.found = hwnd.0 as isize;
+                return false.into();
             }
         }
+        true.into()
+    }
+
+    let mut ctx = SearchCtx {
+        pid: std::process::id(),
+        found: 0,
+    };
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut _ as isize));
+    }
+    if ctx.found != 0 {
+        state.studio_hwnd.store(ctx.found, Ordering::Release);
+        Some(HWND(ctx.found as *mut core::ffi::c_void))
+    } else {
+        None
+    }
+}
+
+pub fn hide_studio_win32(state: &SharedState) -> bool {
+    if let Some(hwnd) = find_studio_hwnd(state) {
+        unsafe {
+            if IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+        return true;
+    }
+    false
+}
+
+pub fn try_show_studio_win32(state: &SharedState) -> bool {
+    if let Some(hwnd) = find_studio_hwnd(state) {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            let _ = SetForegroundWindow(hwnd);
+        }
+        return true;
     }
     false
 }
@@ -267,7 +323,7 @@ unsafe extern "system" fn wnd_proc(
             if ev == 0x0203 /* WM_LBUTTONDBLCLK */ {
                 if let Some(st) = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     st.studio_visible.store(true, Ordering::Release);
-                    if !try_show_studio_win32() {
+                    if !try_show_studio_win32(st) {
                         st.open_studio_flag.store(true, Ordering::Release);
                     }
                 }
@@ -279,7 +335,7 @@ unsafe extern "system" fn wnd_proc(
         WM_SHOW_STUDIO => {
             if let Some(st) = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                 st.studio_visible.store(true, Ordering::Release);
-                if !try_show_studio_win32() {
+                if !try_show_studio_win32(st) {
                     st.open_studio_flag.store(true, Ordering::Release);
                 }
             }
@@ -351,7 +407,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         match cmd.0 as usize {
             MENU_OPEN_STUDIO => {
                 st.studio_visible.store(true, Ordering::Release);
-                if !try_show_studio_win32() {
+                if !try_show_studio_win32(st) {
                     st.open_studio_flag.store(true, Ordering::Release);
                 }
             }

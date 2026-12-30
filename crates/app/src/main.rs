@@ -98,7 +98,7 @@ fn main() {
                                 .name("sozakisi-studio".into())
                                 .spawn(move || studio::run_studio_window(s2, h2));
                         } else {
-                            let _ = overlay::try_show_studio_win32();
+                            let _ = overlay::try_show_studio_win32(&st);
                         }
                     }
                     std::thread::sleep(Duration::from_millis(80));

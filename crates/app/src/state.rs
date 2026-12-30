@@ -3,7 +3,7 @@ use sozakisi_core::{AppSettings, LyricDocument, LyricSearchResult, MediaSnapshot
 use sozakisi_lyrics::LyricsEngine;
 use sozakisi_media::MediaController;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
@@ -39,6 +39,7 @@ pub struct SharedState {
     pub open_studio_flag: Arc<AtomicBool>,
     pub studio_visible: Arc<AtomicBool>,
     pub studio_alive: Arc<AtomicBool>,
+    pub studio_hwnd: Arc<AtomicIsize>,
     pub quit_flag: Arc<AtomicBool>,
     pub toast_notice: Arc<RwLock<Option<(String, Instant)>>>,
     pub assets_dir: PathBuf,
@@ -81,6 +82,7 @@ impl SharedState {
             open_studio_flag: Arc::new(AtomicBool::new(false)),
             studio_visible: Arc::new(AtomicBool::new(false)),
             studio_alive: Arc::new(AtomicBool::new(false)),
+            studio_hwnd: Arc::new(AtomicIsize::new(0)),
             quit_flag: Arc::new(AtomicBool::new(false)),
             toast_notice: Arc::new(RwLock::new(None)),
             assets_dir,
