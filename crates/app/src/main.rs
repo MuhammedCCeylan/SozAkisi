@@ -45,7 +45,7 @@ fn main() {
             return;
         }
     }
-    state::log_line("SözAkışı v2.0.1 başlatıldı");
+    state::log_line(&format!("SözAkışı v{} başlatıldı", env!("CARGO_PKG_VERSION")));
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -60,9 +60,10 @@ fn main() {
         settings.pear_api_port,
         settings.pear_api_token.clone(),
         settings.only_youtube_sources,
-        settings.enable_wasapi_beat || settings.hype_mode_enabled,
+        settings.hype_mode_enabled,
     );
     let state = SharedState::new(settings.clone(), media, lyrics, assets_dir.clone());
+    state.sync_beat_capture();
 
     // Live file watcher for drop-in fonts and custom JSON animations
     let _watcher = spawn_hot_reload_watcher(state.clone(), assets_dir);
@@ -174,6 +175,7 @@ async fn run_sync_coordinator(state: SharedState) {
             last_line_idx = -1;
             active_gen += 1;
             intro_toast_shown = false;
+            state.sync_beat_capture();
             *state.current_doc.write().unwrap() = None;
             *state.lyrics_status.write().unwrap() = "6 katmanlı söz aranıyor...".into();
             state.push_dismiss();

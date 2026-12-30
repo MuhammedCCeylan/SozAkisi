@@ -331,9 +331,9 @@ impl StudioApp {
                     let fps = self.state.fps_estimate.load(Ordering::Relaxed);
                     ui.label(
                         RichText::new(if fps > 0 {
-                            format!("{fps} FPS • GPU aktif")
+                            format!("{fps} FPS • Overlay")
                         } else {
-                            "Boşta • %0 CPU".into()
+                            "0 FPS • Boşta".into()
                         })
                         .font(Self::body_font(12.0))
                         .color(FG_MUTED),
@@ -669,7 +669,7 @@ impl StudioApp {
             changed |= styled_slider(ui, &mut s.orbital_angle_deg, 8.0..=45.0, "Giriş ve çıkış eğimi", |v| format!("{v:.0}°"));
             ui.add_space(6.0);
             changed |= toggle_switch(ui, &mut s.orbital_reverse, "Ters yöne döndür (Sol → Sağ)");
-            changed |= toggle_switch(ui, &mut s.enable_wasapi_beat, "Müziğin bas ritmine hafif tepki (WASAPI)");
+            changed |= toggle_switch(ui, &mut s.enable_wasapi_beat, "Müziğin bas ritmine hafif tepki (Ritim Tepkili Fırlama / WASAPI)");
             changed |= toggle_switch(ui, &mut s.reduced_motion, "Hareketi azalt (yalnızca yumuşak solma)");
         });
 
@@ -972,6 +972,31 @@ impl StudioApp {
             changed |= toggle_switch(ui, &mut s.only_youtube_sources, "Yalnızca YouTube ve tarayıcı kaynakları");
             changed |= toggle_switch(ui, &mut s.start_with_windows, "Windows açılışında sistem tepsisinde başlat");
             changed |= toggle_switch(ui, &mut s.enable_whisper_fallback, "Hiçbir kaynakta yoksa yerel Whisper AI öner (RTX 4060)");
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("Overlay FPS limiti (GPU tasarrufu)")
+                    .font(Self::body_font(13.5))
+                    .color(FG_SECONDARY),
+            );
+            ui.horizontal(|ui| {
+                for (fps, label) in [
+                    (30u32, "30 FPS (En düşük)"),
+                    (60u32, "60 FPS (Önerilen)"),
+                    (144u32, "144 FPS (Akıcı)"),
+                ] {
+                    if seg_btn(ui, label, s.overlay_max_fps == fps) {
+                        s.overlay_max_fps = fps;
+                        changed = true;
+                    }
+                }
+            });
+            ui.label(
+                RichText::new("Söz sabit dururken ve boşta otomatik 0 FPS'e düşer.")
+                    .font(Self::body_font(12.0))
+                    .color(FG_MUTED),
+            );
         });
         if changed {
             self.state.update_settings(|dst| *dst = s);
@@ -1029,12 +1054,25 @@ impl eframe::App for StudioApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         } else if !want_vis {
             self.was_visible = false;
-            ctx.request_repaint_after(std::time::Duration::from_millis(180));
+            ctx.request_repaint_after(std::time::Duration::from_millis(1000));
             return;
         }
 
         self.handle_dropped_files(ctx);
-        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        let (minimized, focused) = ctx.input(|i| {
+            (
+                i.viewport().minimized.unwrap_or(false),
+                i.viewport().focused,
+            )
+        });
+        let repaint_ms = if minimized {
+            1000
+        } else if matches!(self.tab, StudioTab::Animation | StudioTab::FontStyle) && focused.unwrap_or(true) {
+            33
+        } else {
+            500
+        };
+        ctx.request_repaint_after(std::time::Duration::from_millis(repaint_ms));
 
         let snap = self.state.snapshot();
         if let Some(t) = &snap.track {

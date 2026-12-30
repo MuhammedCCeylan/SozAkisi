@@ -88,18 +88,53 @@ impl SharedState {
     }
 
     pub fn update_settings(&self, f: impl FnOnce(&mut AppSettings)) {
-        let mut s = self.settings.write().unwrap();
-        f(&mut s);
-        let _ = s.save();
-        let pear_port = s.pear_api_port;
-        let pear_tok = s.pear_api_token.clone();
-        let only_yt = s.only_youtube_sources;
-        let beat = s.enable_wasapi_beat || s.hype_mode_enabled;
-        let start_win = s.start_with_windows;
-        drop(s);
+        let (pear_port, pear_tok, only_yt, start_win) = {
+            let mut s = self.settings.write().unwrap();
+            f(&mut s);
+            let _ = s.save();
+            (
+                s.pear_api_port,
+                s.pear_api_token.clone(),
+                s.only_youtube_sources,
+                s.start_with_windows,
+            )
+        };
+        let beat = self.needs_beat_capture();
         self.media.update_config(pear_port, pear_tok, only_yt, beat);
         set_windows_startup(start_win);
         self.settings_rev.fetch_add(1, Ordering::Release);
+    }
+
+    pub fn needs_beat_capture(&self) -> bool {
+        let hype = self.settings.read().unwrap().hype_mode_enabled;
+        if hype {
+            return true;
+        }
+        let want_beat = self.settings.read().unwrap().enable_wasapi_beat;
+        if !want_beat {
+            return false;
+        }
+        let track_key = self.media.current_track().map(|t| t.track_key());
+        let eff_id = self
+            .settings
+            .read()
+            .unwrap()
+            .effective_animation_id(track_key.as_deref());
+        let list = self.presets.read().unwrap();
+        list.iter()
+            .find(|p| p.id == eff_id)
+            .or_else(|| list.first())
+            .map(|p| p.mode == sozakisi_anim::MotionMode::BassBounce)
+            .unwrap_or(false)
+    }
+
+    pub fn sync_beat_capture(&self) {
+        let (pear_port, pear_tok, only_yt) = {
+            let s = self.settings.read().unwrap();
+            (s.pear_api_port, s.pear_api_token.clone(), s.only_youtube_sources)
+        };
+        self.media
+            .update_config(pear_port, pear_tok, only_yt, self.needs_beat_capture());
     }
 
     pub fn reload_presets(&self) {
@@ -107,6 +142,7 @@ impl SharedState {
         let bundled_anim = self.assets_dir.join("animations");
         let list = load_presets_merging_dirs(&[bundled_anim.as_path(), user_anim.as_path()]);
         *self.presets.write().unwrap() = list;
+        self.sync_beat_capture();
         self.settings_rev.fetch_add(1, Ordering::Release);
     }
 

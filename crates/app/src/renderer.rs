@@ -1,6 +1,9 @@
 use crate::font_loader::build_custom_font_collection;
 use crate::state::{DisplayLyricCommand, SharedState};
-use sozakisi_anim::{evaluate_glyph, EvalContext, GlyphMeta};
+use sozakisi_anim::{
+    evaluate_glyph, preset_has_continuous_hold_motion, preset_settle_sec, EvalContext, GlyphMeta,
+    MotionMode,
+};
 use sozakisi_core::{parse_hex_rgb, AppSettings, PositionPreset, VisualStyle};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -197,6 +200,18 @@ impl IDWriteTextRenderer_Impl for GlyphCaptureRenderer_Impl {
     ) -> Result<()> { Ok(()) }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderNeed {
+    /// No slots and overlay is locked — nothing to draw.
+    Idle,
+    /// Visual output is completely stationary — draw once when dirty, then sleep at 0 FPS.
+    Static,
+    /// Subtle continuous hold motion (float, drift, karaoke fill) — cap gently (~30 FPS).
+    Ambient(u32),
+    /// Active enter/exit transition, beat pulse, or hype drop — render up to user's FPS cap (default 60 FPS).
+    Active(u32),
+}
+
 pub struct D2DRenderer {
     _d3d_device: ID3D11Device,
     _dcomp_device: IDCompositionDevice,
@@ -217,6 +232,7 @@ pub struct D2DRenderer {
     brush_sub_text: ID2D1SolidColorBrush,
     brush_unlock_bg: ID2D1SolidColorBrush,
     brush_unlock_border: ID2D1SolidColorBrush,
+    cached_sub_fmt: Option<(String, u16, u32, windows::Win32::Graphics::DirectWrite::IDWriteTextFormat)>,
     width: f32,
     height: f32,
     slots: Vec<CachedSlot>,
@@ -338,6 +354,7 @@ impl D2DRenderer {
                 brush_sub_text,
                 brush_unlock_bg,
                 brush_unlock_border,
+                cached_sub_fmt: None,
                 width: width as f32,
                 height: height as f32,
                 slots: Vec::new(),
@@ -358,11 +375,49 @@ impl D2DRenderer {
         self.last_fonts_rev = rev;
         let (coll, entries) = build_custom_font_collection(&self.dwrite_factory, &self.last_font_dirs);
         self.custom_fonts = coll;
+        self.cached_sub_fmt = None;
         *state.custom_fonts.write().unwrap() = entries;
     }
 
-    pub fn has_active_slots(&self) -> bool {
-        !self.slots.is_empty()
+    pub fn render_need(&self, state: &SharedState) -> RenderNeed {
+        let settings = state.settings.read().unwrap().clone();
+        let unlocked = !settings.is_locked;
+        if self.slots.is_empty() {
+            return if unlocked { RenderNeed::Static } else { RenderNeed::Idle };
+        }
+
+        let snap = state.snapshot();
+        let track_key = snap.track.as_ref().map(|t| t.track_key());
+        let preset = state.active_preset(track_key.as_deref());
+        let max_fps = settings.overlay_max_fps.clamp(30, 144);
+        let ambient_fps = max_fps.min(30);
+        let max_hold = settings.idle_hide_sec as f32;
+        let now = Instant::now();
+
+        let mut need = RenderNeed::Static;
+        for slot in &self.slots {
+            let age = now.duration_since(slot.birth).as_secs_f32();
+            if slot.exiting || age >= slot.hold_sec.min(max_hold) {
+                return RenderNeed::Active(max_fps);
+            }
+            let word_count = slot.glyphs.last().map(|g| g.meta.word_count).unwrap_or(1);
+            let settle = preset_settle_sec(&preset, word_count, slot.glyphs.len(), settings.reduced_motion);
+            if age < settle {
+                return RenderNeed::Active(max_fps);
+            }
+            if settings.hype_mode_enabled
+                && (snap.hype_level > 0.14 || snap.beat_hit > 0.03 || snap.beat_energy > 0.08)
+            {
+                return RenderNeed::Active(max_fps);
+            }
+            if preset.mode == MotionMode::BassBounce && snap.beat_energy > 0.03 {
+                return RenderNeed::Active(max_fps);
+            }
+            if preset_has_continuous_hold_motion(&preset, settings.reduced_motion) {
+                need = RenderNeed::Ambient(ambient_fps);
+            }
+        }
+        need
     }
 
     pub fn push_command(&mut self, cmd: &DisplayLyricCommand, settings: &AppSettings) {
@@ -811,8 +866,20 @@ impl D2DRenderer {
                     };
                     let p = evaluate_glyph(&preset, &center_meta, &ctx);
                     if p.opacity > 0.05 {
-                        if let Ok(sub_fmt) = self.create_text_format(&settings, (settings.font_size * 0.44).max(12.5)) {
-                            let _ = sub_fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                        let sub_size = (settings.font_size * 0.44).max(12.5);
+                        let sub_key_size = (sub_size * 10.0).round() as u32;
+                        let cache_hit = self
+                            .cached_sub_fmt
+                            .as_ref()
+                            .map(|(fam, w, sz, _)| fam == &settings.font_family && *w == settings.font_weight && *sz == sub_key_size)
+                            .unwrap_or(false);
+                        if !cache_hit {
+                            if let Ok(fmt) = self.create_text_format(&settings, sub_size) {
+                                let _ = fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                                self.cached_sub_fmt = Some((settings.font_family.clone(), settings.font_weight, sub_key_size, fmt));
+                            }
+                        }
+                        if let Some((_, _, _, ref sub_fmt)) = self.cached_sub_fmt {
                             let wide: Vec<u16> = sub.encode_utf16().collect();
                             let sub_xf = trans_mat(center_x + p.dx * 0.4, baseline_y + p.dy + settings.font_size * 0.42);
                             self.d2d_ctx.SetTransform(&sub_xf);
@@ -825,7 +892,7 @@ impl D2DRenderer {
                             self.brush_stroke.SetColor(&rgba(0, 0, 0, 0.80 * p.opacity));
                             self.d2d_ctx.DrawText(
                                 &wide,
-                                &sub_fmt,
+                                sub_fmt,
                                 &D2D_RECT_F { left: rect.left, top: rect.top + 1.4, right: rect.right, bottom: rect.bottom + 1.4 },
                                 &self.brush_stroke,
                                 windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
@@ -834,7 +901,7 @@ impl D2DRenderer {
                             self.brush_sub_text.SetColor(&rgba(235, 232, 228, 0.88 * p.opacity));
                             self.d2d_ctx.DrawText(
                                 &wide,
-                                &sub_fmt,
+                                sub_fmt,
                                 &rect,
                                 &self.brush_sub_text,
                                 windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,

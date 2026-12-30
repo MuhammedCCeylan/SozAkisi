@@ -462,6 +462,45 @@ pub fn evaluate_glyph(preset: &AnimationPreset, glyph: &GlyphMeta, ctx: &EvalCon
     pose
 }
 
+/// Time (seconds) after which a preset's enter animation has visually settled to rest.
+pub fn preset_settle_sec(preset: &AnimationPreset, word_count: usize, glyph_count: usize, reduced_motion: bool) -> f32 {
+    if reduced_motion {
+        return 0.24;
+    }
+    let stagger = (preset.glyph_stagger_ms / 1000.0).max(0.0);
+    let base = (preset.enter_ms as f32 / 1000.0).max(0.25);
+    match preset.mode {
+        MotionMode::SpringPopFall => (base * 2.2).clamp(0.85, 1.35),
+        MotionMode::OrbitalArc => (base * 2.1 + stagger * glyph_count as f32 * 0.5).clamp(0.95, 1.65),
+        MotionMode::VinylDrum => (base * 2.1).clamp(0.85, 1.35),
+        MotionMode::KaraokeSweep => (base * 2.0).clamp(0.75, 1.25),
+        MotionMode::KineticWords => {
+            (base * 2.0 + stagger * word_count.saturating_sub(1) as f32).clamp(0.90, 2.20)
+        }
+        MotionMode::RibbonDrift => base + 0.15,
+        MotionMode::CurtainFan => (base * 2.0 + stagger * 6.0).clamp(0.90, 2.20),
+        MotionMode::TypeWhisper => (0.24 + stagger * glyph_count.saturating_sub(1) as f32).clamp(0.45, 2.40),
+        MotionMode::BassBounce => (base * 2.0).clamp(0.75, 1.25),
+    }
+}
+
+/// Returns true if a preset continues moving smoothly during the steady hold phase.
+pub fn preset_has_continuous_hold_motion(preset: &AnimationPreset, reduced_motion: bool) -> bool {
+    if reduced_motion {
+        return false;
+    }
+    match preset.mode {
+        MotionMode::SpringPopFall => preset.float_amp_px.abs() > 0.05,
+        MotionMode::OrbitalArc => preset.drift_angle_deg.abs() > 0.1,
+        MotionMode::RibbonDrift | MotionMode::KaraokeSweep => true,
+        MotionMode::VinylDrum
+        | MotionMode::KineticWords
+        | MotionMode::CurtainFan
+        | MotionMode::TypeWhisper
+        | MotionMode::BassBounce => false,
+    }
+}
+
 pub fn builtin_presets() -> Vec<AnimationPreset> {
     vec![
         AnimationPreset {
@@ -741,5 +780,21 @@ mod tests {
         assert!(p_on.scale_x > p_off.scale_x + 0.05, "hype should pump scale on drop");
         assert!(p_on.hype_flash > 0.5, "hype should flash glow on drop hit");
         assert!(p_on.dx.is_finite() && p_on.dy.is_finite() && p_on.rotation_rad.is_finite());
+    }
+
+    #[test]
+    fn settle_and_hold_motion_classify_static_vs_ambient_presets() {
+        let presets = builtin_presets();
+        let find = |id: &str| presets.iter().find(|p| p.id == id).unwrap();
+        assert!(!preset_has_continuous_hold_motion(find("vinyl_drum"), false));
+        assert!(!preset_has_continuous_hold_motion(find("kinetic_words"), false));
+        assert!(!preset_has_continuous_hold_motion(find("curtain_fan"), false));
+        assert!(!preset_has_continuous_hold_motion(find("type_whisper"), false));
+        assert!(preset_has_continuous_hold_motion(find("spring_pop_fall"), false));
+        assert!(preset_has_continuous_hold_motion(find("orbital_arc"), false));
+        assert!(preset_has_continuous_hold_motion(find("karaoke_sweep"), false));
+        assert!(!preset_has_continuous_hold_motion(find("orbital_arc"), true));
+        assert!((preset_settle_sec(find("vinyl_drum"), 3, 20, true) - 0.24).abs() < 0.001);
+        assert!(preset_settle_sec(find("kinetic_words"), 6, 30, false) > preset_settle_sec(find("vinyl_drum"), 6, 30, false));
     }
 }

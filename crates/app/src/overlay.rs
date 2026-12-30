@@ -1,4 +1,4 @@
-use crate::renderer::D2DRenderer;
+use crate::renderer::{D2DRenderer, RenderNeed};
 use crate::state::{DisplayLyricCommand, SharedState};
 use sozakisi_core::{AppSettings, PositionPreset};
 use std::sync::atomic::Ordering;
@@ -448,6 +448,7 @@ pub fn run_overlay_loop(state: SharedState) {
         let mut demo_step: Option<(usize, Instant)> = None;
         let mut last_topmost = Instant::now();
         let mut was_dirty = true;
+        let mut last_need = RenderNeed::Idle;
 
         let mut msg = MSG::default();
         loop {
@@ -529,31 +530,61 @@ pub fn run_overlay_loop(state: SharedState) {
                 }
             }
 
-            let unlocked = !state.settings.read().unwrap().is_locked;
-            let active = renderer.has_active_slots() || unlocked;
-
-            if active {
-                if let Err(err) = renderer.render_frame(&state) {
-                    crate::state::log_line(&format!("Direct2D çizim hatası, yeniden oluşturuluyor: {err:?}"));
-                    if let Ok(new_r) = D2DRenderer::new(hwnd, OVERLAY_WIDTH, OVERLAY_HEIGHT, font_dirs.clone()) {
-                        renderer = new_r;
+            let need = renderer.render_need(&state);
+            match need {
+                RenderNeed::Idle => {
+                    if was_dirty {
+                        let _ = renderer.render_clear();
+                        was_dirty = false;
+                        state.fps_estimate.store(0, Ordering::Relaxed);
                     } else {
-                        std::thread::sleep(Duration::from_millis(250));
+                        // Idle: 0% GPU & ~0% CPU
+                        std::thread::sleep(Duration::from_millis(20));
                     }
                 }
-                was_dirty = true;
-                // DComposition Present(1,0) already paces cleanly to monitor VSync (144 Hz)!
-            } else if was_dirty {
-                let _ = renderer.render_clear();
-                was_dirty = false;
-                state.fps_estimate.store(0, Ordering::Relaxed);
-            } else {
-                // Idle: 0% CPU! Wake every 16ms to check messages/commands
-                std::thread::sleep(Duration::from_millis(16));
+                RenderNeed::Static => {
+                    if was_dirty || last_need != RenderNeed::Static {
+                        if let Err(err) = renderer.render_frame(&state) {
+                            crate::state::log_line(&format!("Direct2D çizim hatası, yeniden oluşturuluyor: {err:?}"));
+                            if let Ok(new_r) = D2DRenderer::new(hwnd, OVERLAY_WIDTH, OVERLAY_HEIGHT, font_dirs.clone()) {
+                                renderer = new_r;
+                            } else {
+                                std::thread::sleep(Duration::from_millis(250));
+                            }
+                        } else {
+                            was_dirty = false;
+                        }
+                        state.fps_estimate.store(0, Ordering::Relaxed);
+                    } else {
+                        // Settled static lyric: 0 FPS, 0% GPU until exit/next line/settings change
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                }
+                RenderNeed::Ambient(target_fps) | RenderNeed::Active(target_fps) => {
+                    let frame_start = Instant::now();
+                    if let Err(err) = renderer.render_frame(&state) {
+                        crate::state::log_line(&format!("Direct2D çizim hatası, yeniden oluşturuluyor: {err:?}"));
+                        if let Ok(new_r) = D2DRenderer::new(hwnd, OVERLAY_WIDTH, OVERLAY_HEIGHT, font_dirs.clone()) {
+                            renderer = new_r;
+                        } else {
+                            std::thread::sleep(Duration::from_millis(250));
+                        }
+                    }
+                    was_dirty = true;
+                    // Adaptive pacing: 60 FPS transitions/hype, 30 FPS gentle drift, native VSync if 144 selected
+                    if target_fps < 120 {
+                        let budget = Duration::from_secs_f32(1.0 / target_fps.max(1) as f32);
+                        let spent = frame_start.elapsed();
+                        if spent < budget {
+                            std::thread::sleep(budget - spent);
+                        }
+                    }
+                }
             }
+            last_need = need;
 
             // Periodically reassert HWND_TOPMOST above browsers/IDEs/taskbar
-            if last_topmost.elapsed() >= Duration::from_millis(900) {
+            if last_topmost.elapsed() >= Duration::from_millis(2500) {
                 last_topmost = Instant::now();
                 let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }

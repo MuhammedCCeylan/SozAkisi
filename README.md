@@ -9,7 +9,7 @@
 *Rust + DirectComposition + Direct2D + DirectWrite*
 
 [![Tek Tıkla İndir](https://img.shields.io/badge/İndir-SozAkisi.exe%20(Windows%20x64)-FF3B47?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/MuhammedCCeylan/SozAkisi/releases/latest/download/SozAkisi.exe)
-[![ZIP Paketi](https://img.shields.io/badge/ZIP-SozAkisi--v2.1.1--win--x64.zip-19191F?style=for-the-badge&logo=github&logoColor=white)](https://github.com/MuhammedCCeylan/SozAkisi/releases/latest/download/SozAkisi-v2.1.1-win-x64.zip)
+[![ZIP Paketi](https://img.shields.io/badge/ZIP-SozAkisi--v2.1.2--win--x64.zip-19191F?style=for-the-badge&logo=github&logoColor=white)](https://github.com/MuhammedCCeylan/SozAkisi/releases/latest/download/SozAkisi-v2.1.2-win-x64.zip)
 [![Sürüm](https://img.shields.io/github/v/release/MuhammedCCeylan/SozAkisi?style=for-the-badge&color=34D399)](https://github.com/MuhammedCCeylan/SozAkisi/releases/latest)
 [![Lisans](https://img.shields.io/badge/Lisans-MIT-2D2D34?style=for-the-badge)](LICENSE)
 
@@ -27,7 +27,7 @@
 2. `SozAkisi.exe`'yi çalıştır. *(Windows SmartScreen uyarı verirse: **Ek bilgi → Yine de çalıştır**).*
 3. YouTube Music Masaüstü Uygulaması veya Chrome/Edge/Brave üzerinden herhangi bir şarkı aç — sözler otomatik olarak ekranının alt kenarından yukarı çıkar!
 
-> Düzenlenebilir hazır JSON animasyon preset'leri ve `fonts/` klasörüyle birlikte indirmek istersen [SozAkisi-v2.1.1-win-x64.zip](https://github.com/MuhammedCCeylan/SozAkisi/releases/latest/download/SozAkisi-v2.1.1-win-x64.zip) paketini seçebilirsin.
+> Düzenlenebilir hazır JSON animasyon preset'leri ve `fonts/` klasörüyle birlikte indirmek istersen [SozAkisi-v2.1.2-win-x64.zip](https://github.com/MuhammedCCeylan/SozAkisi/releases/latest/download/SozAkisi-v2.1.2-win-x64.zip) paketini seçebilirsin.
 
 ---
 
@@ -47,7 +47,7 @@
   - **`Slowed + Reverb` / `Sped Up` otomatik süre ölçekleme**
   - **Lyrics.ovh** yedek (Türkçe karakter bozulma filtresiyle)
   - `.lrc`, `.srt`, `.vtt` ve `.txt` dosyalarını sürükle-bırakla içe aktarma
-- **Hafif native performans:** ~60–75 MB RAM (`--tray` arka plan modunda), 144 Hz GPU hızlandırmalı DirectComposition çizim, boşta `%0` CPU.
+- **Hafif native performans & akıllı GPU tasarrufu:** ~60–75 MB RAM (`--tray`), adaptif FPS limiti (geçişlerde varsayılan `60 FPS`, yumuşak akışta `30 FPS`, sabit/boşta `0 FPS`), gizli Stüdyo'da uyku modu, ve WASAPI ses analizini yalnızca `Ritim Tepkili Fırlama` veya `Çıldırma` modu açıkken çalıştırma.
 
 ---
 
